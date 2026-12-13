@@ -1,5 +1,5 @@
 // Caches the app shell so Halo Cam opens fast; AI models still load from the network.
-const CACHE = 'halocam-v1';
+const CACHE = 'halocam-v2';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

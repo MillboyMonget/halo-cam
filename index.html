@@ -46,6 +46,13 @@ input[type=color]{width:100%;height:36px;border:1px solid var(--line);border-rad
 .sw{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
 .sw button{aspect-ratio:1;border-radius:10px;border:2px solid transparent;cursor:pointer}
 .sw button.on{border-color:var(--ink)}
+.note{margin:0;color:var(--dim);font-size:13px}
+.slots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.slot{position:relative;aspect-ratio:1;border:1px dashed var(--line);border-radius:10px;display:grid;place-items:center;text-align:center;font-size:12px;color:var(--dim);cursor:pointer;overflow:hidden;background:var(--bg) center/contain no-repeat}
+.slot.has{border-style:solid;color:transparent}
+.slot input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.slot span{padding:4px}
+.sw button.mine{background:var(--bg) center/contain no-repeat}
 .sub{display:none}.sub.show{display:flex}
 body[data-mode=avatar] .studio,body[data-mode=studio] .avatar{display:none}
 body.clean header,body.clean aside,body.clean .hint{display:none}
@@ -97,6 +104,13 @@ body.clean #out{width:100vw;height:100vh;object-fit:contain;border-radius:0}
       <h3>Character</h3>
       <div class="sw" id="palettes"></div>
       <label>Size <input type="range" id="avSize" min="0.7" max="1.6" step="0.05" value="1.1"></label>
+    </div>
+
+    <div class="group avatar">
+      <h3>Your own avatar</h3>
+      <p class="note">PNG images with a transparent background look best. Only the main image is required.</p>
+      <div class="slots" id="slots"></div>
+      <button class="btn" id="clearMine" hidden>Remove my avatar</button>
     </div>
 
     <div class="group">
@@ -183,9 +197,52 @@ function setMode(m) {
 }
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
 
+/* ---------- your own avatar ---------- */
+const SLOTS = [{k: 'idle', t: 'Main image'}, {k: 'talk', t: 'Talking (optional)'}, {k: 'blink', t: 'Blinking (optional)'}];
+const MINE = {idle: null, talk: null, blink: null};
+const hasMine = () => !!MINE.idle;
+function renderSlots() {
+  $('#slots').innerHTML = SLOTS.map(s =>
+    `<label class="slot${MINE[s.k] ? ' has' : ''}" style="${MINE[s.k] ? `background-image:url(${MINE[s.k].src})` : ''}"><span>${s.t}</span><input type="file" accept="image/*" data-k="${s.k}"></label>`).join('');
+  $('#clearMine').hidden = !hasMine();
+}
+function loadImg(src) { return new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; }); }
+// Shrink big uploads so they draw fast and fit in browser storage.
+async function shrink(file) {
+  const img = await loadImg(URL.createObjectURL(file));
+  const sc = Math.min(1, 900 / Math.max(img.width, img.height));
+  const c = mk(Math.round(img.width * sc), Math.round(img.height * sc));
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/png');
+}
+function saveMine() {
+  try { localStorage.setItem('halocam-mine', JSON.stringify(Object.fromEntries(Object.entries(MINE).map(([k, v]) => [k, v?.src || null])))); }
+  catch (e) { console.warn('Avatar too large to remember between sessions', e); }
+}
+async function restoreMine() {
+  try {
+    const o = JSON.parse(localStorage.getItem('halocam-mine') || 'null'); if (!o) return;
+    for (const k in MINE) if (o[k]) MINE[k] = await loadImg(o[k]);
+  } catch (e) {}
+}
+$('#slots').addEventListener('change', async e => {
+  const f = e.target.files?.[0], k = e.target.dataset.k; if (!f || !k) return;
+  MINE[k] = await loadImg(await shrink(f));
+  if (k === 'idle') S.palette = -1;
+  saveMine(); renderSlots(); renderPalettes(); save();
+});
+$('#clearMine').onclick = () => {
+  for (const k in MINE) MINE[k] = null;
+  if (S.palette < 0) S.palette = 0;
+  try { localStorage.removeItem('halocam-mine'); } catch (e) {}
+  renderSlots(); renderPalettes(); save();
+};
+
 function renderPalettes() {
+  if (S.palette < 0 && !hasMine()) S.palette = 0;
   $('#palettes').innerHTML = PALETTES.map((p, i) =>
-    `<button data-i="${i}" class="${i === S.palette ? 'on' : ''}" style="background:${p.head}" aria-label="Palette ${i + 1}"></button>`).join('');
+    `<button data-i="${i}" class="${i === S.palette ? 'on' : ''}" style="background:${p.head}" aria-label="Palette ${i + 1}"></button>`).join('')
+    + (hasMine() ? `<button data-i="-1" class="mine${S.palette < 0 ? ' on' : ''}" style="background-image:url(${MINE.idle.src})" aria-label="My avatar"></button>` : '');
 }
 $('#palettes').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.palette = +b.dataset.i; renderPalettes(); save(); });
 
@@ -402,13 +459,29 @@ function drawAvatar(ctx, p, pal) {
   }
   ctx.restore();
 }
+function drawMine(ctx, p) {
+  const blinking = p.blinkL > 0.6 && p.blinkR > 0.6;
+  const img = (p.jaw > 0.22 && MINE.talk) || (blinking && MINE.blink) || MINE.idle;
+  const h = p.size * 2.6, w = h * img.width / img.height;
+  // With no talking image, the avatar bounces a little when you speak.
+  const bob = MINE.talk ? 0 : p.jaw * p.size * 0.08;
+  const squash = MINE.talk ? 1 : 1 + p.jaw * 0.05;
+  ctx.save();
+  ctx.translate(p.x + p.yaw * p.size * 0.15, p.y + p.size * 0.25 - p.pitch * p.size * 0.06 - bob);
+  ctx.rotate(p.roll);
+  ctx.scale(1 - Math.abs(p.yaw) * 0.08, squash);
+  ctx.drawImage(img, -w / 2, -h / 2, w, h);
+  ctx.restore();
+}
 function avatar(c, vw, vh, lm, bs) {
   const bg = val('bg');
-  drawBg(wctx, c, bg === 'none' ? 'palette' : bg, 'none');
+  const mine = S.palette < 0 && hasMine();
+  if (mine && bg === 'none') { wctx.fillStyle = val('bgColor'); wctx.fillRect(0, 0, W, H); }
+  else drawBg(wctx, c, bg === 'none' ? 'palette' : bg, 'none');
   let p;
   if (lm) p = smoothPose(poseFrom(lm, bs, c, vw, vh));
   else p = S.pose || {x: W / 2, y: H / 2, size: 260, yaw: 0, pitch: 0, roll: 0, blinkL: 0, blinkR: 0, jaw: 0, smile: 0.3, brow: 0, pucker: 0};
-  drawAvatar(wctx, p, PALETTES[S.palette]);
+  if (mine) drawMine(wctx, p); else drawAvatar(wctx, p, PALETTES[S.palette]);
 }
 
 /* ---------- main loop ---------- */
@@ -467,7 +540,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) naviga
 
 /* ---------- start ---------- */
 async function init() {
-  restore(); renderPalettes(); syncBg();
+  await restoreMine(); restore(); renderSlots(); renderPalettes(); syncBg();
   try { await startCam(); await listCams(); }
   catch (e) { status.textContent = 'Camera access was blocked. Allow the camera for this page in your browser settings, then reload.'; return; }
   try { await loadModels(); }

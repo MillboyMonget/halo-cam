@@ -11,6 +11,8 @@ A real-time AI camera that runs in the browser and installs as a desktop app.
 
 **Avatar mode** puts an original animated character on screen. It follows your head movement, blinks, mouth, smile and eyebrows live.
 
+**Your own avatar:** in Avatar mode, upload a main image (transparent PNG works best). You can also add a *talking* image, used while your mouth is open, and a *blinking* image, used when your eyes close. The avatar follows your head position, tilt and turn. If you skip the talking image, it bounces when you speak instead. Your uploads are kept in the browser for next time.
+
 Recording, clean view and saved settings work in both modes.
 
 ## Run it
