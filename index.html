@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Halo Cam</title>
+<meta name="description" content="Real-time AI camera: auto lighting, auto framing, skin touch-up, background blur/replace, and an original animated avatar driven by your face.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#0d0f14">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0d0f14;--panel:#151821;--line:#262a36;--ink:#eef0f6;--dim:#9aa0b2;--acc:#ff5a36}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;min-height:100vh}
+button,select,input{font:inherit;color:inherit}
+header{display:flex;align-items:center;gap:16px;padding:12px 20px;border-bottom:1px solid var(--line)}
+.logo{font:600 20px 'Space Grotesk',sans-serif;letter-spacing:-.01em}
+.logo i{font-style:normal;color:var(--acc)}
+.tabs{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:3px}
+.tabs button{background:none;border:0;padding:7px 18px;border-radius:999px;cursor:pointer;color:var(--dim)}
+.tabs button.on{background:var(--acc);color:#fff}
+#fps{margin-left:auto;color:var(--dim);font-size:13px}
+#install{display:none}
+main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:20px;padding:20px;max-width:1500px;margin:0 auto}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}}
+.stage{position:relative}
+#out{display:block;width:100%;aspect-ratio:16/9;background:#000;border-radius:14px}
+#status{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:20px;color:var(--dim);font-size:16px}
+#status[hidden]{display:none}
+.hint{color:var(--dim);font-size:13px;margin-top:10px}
+aside{display:flex;flex-direction:column;gap:14px}
+.group{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:10px}
+h3{margin:0;font:600 14px 'Space Grotesk',sans-serif;color:var(--ink)}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--dim)}
+label.tg{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:14px;cursor:pointer}
+input[type=range]{width:100%;accent-color:var(--acc)}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--acc)}
+select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px}
+input[type=color]{width:100%;height:36px;border:1px solid var(--line);border-radius:8px;background:none}
+.btn{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer;text-align:center;text-decoration:none;color:var(--ink)}
+.btn:hover{border-color:var(--dim)}
+.btn.live{background:var(--acc);border-color:var(--acc);color:#fff}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+.sw{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.sw button{aspect-ratio:1;border-radius:10px;border:2px solid transparent;cursor:pointer}
+.sw button.on{border-color:var(--ink)}
+.sub{display:none}.sub.show{display:flex}
+body[data-mode=avatar] .studio,body[data-mode=studio] .avatar{display:none}
+body.clean header,body.clean aside,body.clean .hint{display:none}
+body.clean main{padding:0;display:block;max-width:none}
+body.clean .stage{position:fixed;inset:0;background:#000;display:grid;place-items:center}
+body.clean #out{width:100vw;height:100vh;object-fit:contain;border-radius:0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body data-mode="studio">
+<header>
+  <span class="logo">Halo<i>Cam</i></span>
+  <nav class="tabs" id="tabs">
+    <button data-mode="studio" class="on">Studio</button>
+    <button data-mode="avatar">Avatar</button>
+  </nav>
+  <span id="fps"></span>
+  <button class="btn" id="install">Install app</button>
+</header>
+<main>
+  <section class="stage">
+    <canvas id="out" width="1280" height="720"></canvas>
+    <div id="status">Starting camera…</div>
+    <p class="hint">To use this in Zoom, Meet or WhatsApp: open <b>Clean view</b>, then capture this window in OBS and start OBS Virtual Camera. Esc or double-click leaves Clean view.</p>
+  </section>
+  <aside>
+    <div class="group">
+      <label>Camera <select id="cam"></select></label>
+      <label class="tg"><input type="checkbox" id="mirror" checked> Mirror image</label>
+    </div>
+
+    <div class="group studio">
+      <h3>AI correction</h3>
+      <label class="tg"><input type="checkbox" id="autoLight" checked> Auto lighting</label>
+      <label class="tg"><input type="checkbox" id="autoFrame"> Auto framing (follows your face)</label>
+      <label>Framing zoom <input type="range" id="zoom" min="1" max="2" step="0.05" value="1.3"></label>
+    </div>
+
+    <div class="group studio">
+      <h3>Touch-up</h3>
+      <label>Skin smoothing <input type="range" id="smooth" min="0" max="1" step="0.05" value="0.4"></label>
+      <label>Brightness <input type="range" id="bright" min="0.6" max="1.5" step="0.02" value="1"></label>
+      <label>Contrast <input type="range" id="contrast" min="0.7" max="1.4" step="0.02" value="1.05"></label>
+      <label>Colour <input type="range" id="sat" min="0" max="1.6" step="0.05" value="1.05"></label>
+      <label>Warmth <input type="range" id="warmth" min="-1" max="1" step="0.05" value="0.15"></label>
+    </div>
+
+    <div class="group avatar">
+      <h3>Character</h3>
+      <div class="sw" id="palettes"></div>
+      <label>Size <input type="range" id="avSize" min="0.7" max="1.6" step="0.05" value="1.1"></label>
+    </div>
+
+    <div class="group">
+      <h3>Background</h3>
+      <select id="bg">
+        <option value="none">Real background</option>
+        <option value="blur">Blur</option>
+        <option value="color">Solid colour</option>
+        <option value="image">Your image</option>
+      </select>
+      <label class="sub" id="subColor">Colour <input type="color" id="bgColor" value="#1b2a4a"></label>
+      <label class="sub" id="subImage">Image <input type="file" id="bgFile" accept="image/*"></label>
+    </div>
+
+    <div class="group">
+      <div class="row">
+        <button class="btn" id="clean">Clean view</button>
+        <button class="btn" id="rec">Record</button>
+      </div>
+      <a class="btn" id="dl" hidden>Download last clip</a>
+    </div>
+  </aside>
+</main>
+<video id="vid" playsinline muted hidden></video>
+
+<script type="module">
+import {FilesetResolver, FaceLandmarker, ImageSegmenter} from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+
+const $ = s => document.querySelector(s);
+const W = 1280, H = 720;
+const VER = "0.10.14";
+const out = $('#out'), octx = out.getContext('2d');
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+const work = mk(W, H), wctx = work.getContext('2d');
+const person = mk(W, H), pctx = person.getContext('2d');
+const maskC = mk(1, 1), mctx = maskC.getContext('2d');
+const probe = mk(16, 16), prctx = probe.getContext('2d', {willReadFrequently: true});
+const video = $('#vid'), status = $('#status');
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const lerp = (a, b, t) => a + (b - a) * t;
+
+const S = {mode: 'studio', palette: 0, bgImg: null, autoGain: 1, crop: null, pose: null, frame: 0,
+  recorder: null, lastT: 0, maskData: null, hasMask: false, fpsN: 0, fpsT: 0};
+
+const FACE_OVAL = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
+const EYE_R = [33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246];
+const EYE_L = [263,249,390,373,374,380,381,382,362,398,384,385,386,387,388,466];
+const BROW_R = [70,63,105,66,107,55,65,52,53,46];
+const BROW_L = [300,293,334,296,336,285,295,282,283,276];
+const LIPS = [61,146,91,181,84,17,314,405,321,375,291,409,270,269,267,0,37,39,40,185];
+
+const PALETTES = [
+  {head:'#ff6b3d', face:'#ffe0cc', body:'#2b2d42', cheek:'#ff3d6e', acc:'#ffd23f', ink:'#1a1a2e', bg:'#ffb48a'},
+  {head:'#1fb5a8', face:'#dcfff7', body:'#1d3557', cheek:'#ff8fab', acc:'#f9c74f', ink:'#0b1d26', bg:'#9fe3da'},
+  {head:'#3a3f58', face:'#e7e9f2', body:'#11131a', cheek:'#ff5a36', acc:'#5ef2c2', ink:'#0d0f14', bg:'#262a3a'},
+  {head:'#f4c430', face:'#fff6d6', body:'#6a2c1f', cheek:'#ff7a59', acc:'#2ec4b6', ink:'#2a1a0e', bg:'#2ec4b6'},
+];
+
+/* ---------- settings ---------- */
+const IDS = ['mirror','autoLight','autoFrame','zoom','smooth','bright','contrast','sat','warmth','avSize','bg','bgColor'];
+const val = id => { const e = $('#' + id); return e.type === 'checkbox' ? e.checked : e.type === 'range' ? +e.value : e.value; };
+function save() {
+  try {
+    const o = {mode: S.mode, palette: S.palette};
+    IDS.forEach(id => o[id] = val(id));
+    localStorage.setItem('halocam', JSON.stringify(o));
+  } catch (e) {}
+}
+function restore() {
+  try {
+    const o = JSON.parse(localStorage.getItem('halocam') || 'null');
+    if (!o) return;
+    IDS.forEach(id => { if (o[id] === undefined) return; const e = $('#' + id); if (e.type === 'checkbox') e.checked = o[id]; else e.value = o[id]; });
+    if (o.palette !== undefined) S.palette = o.palette;
+    if (o.mode) setMode(o.mode);
+  } catch (e) {}
+}
+IDS.forEach(id => $('#' + id).addEventListener('input', () => { save(); syncBg(); }));
+
+function setMode(m) {
+  S.mode = m; document.body.dataset.mode = m;
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  save();
+}
+$('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setMode(b.dataset.mode); });
+
+function renderPalettes() {
+  $('#palettes').innerHTML = PALETTES.map((p, i) =>
+    `<button data-i="${i}" class="${i === S.palette ? 'on' : ''}" style="background:${p.head}" aria-label="Palette ${i + 1}"></button>`).join('');
+}
+$('#palettes').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; S.palette = +b.dataset.i; renderPalettes(); save(); });
+
+function syncBg() {
+  const b = val('bg');
+  $('#subColor').classList.toggle('show', b === 'color');
+  $('#subImage').classList.toggle('show', b === 'image');
+}
+$('#bgFile').addEventListener('change', e => {
+  const f = e.target.files[0]; if (!f) return;
+  const img = new Image(); img.onload = () => S.bgImg = img; img.src = URL.createObjectURL(f);
+});
+
+/* ---------- camera ---------- */
+let stream;
+async function startCam(id) {
+  stream?.getTracks().forEach(t => t.stop());
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: {deviceId: id ? {exact: id} : undefined, width: {ideal: 1280}, height: {ideal: 720}}, audio: false});
+  video.srcObject = stream; await video.play(); S.crop = null;
+}
+async function listCams() {
+  const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const cur = stream?.getVideoTracks()[0]?.getSettings().deviceId;
+  const sel = $('#cam'); sel.innerHTML = '';
+  devs.forEach((d, i) => { const o = document.createElement('option'); o.value = d.deviceId; o.textContent = d.label || `Camera ${i + 1}`; o.selected = d.deviceId === cur; sel.append(o); });
+}
+$('#cam').addEventListener('change', e => startCam(e.target.value).catch(console.error));
+
+/* ---------- models ---------- */
+let landmarker, segmenter;
+async function make(Cls, fs, opts) {
+  try { return await Cls.createFromOptions(fs, {...opts, baseOptions: {...opts.baseOptions, delegate: 'GPU'}}); }
+  catch (e) { return await Cls.createFromOptions(fs, {...opts, baseOptions: {...opts.baseOptions, delegate: 'CPU'}}); }
+}
+async function loadModels() {
+  status.textContent = 'Loading AI models…';
+  const fs = await FilesetResolver.forVisionTasks(`https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}/wasm`);
+  landmarker = await make(FaceLandmarker, fs, {
+    baseOptions: {modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task'},
+    runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true});
+  segmenter = await make(ImageSegmenter, fs, {
+    baseOptions: {modelAssetPath: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite'},
+    runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false});
+}
+
+/* ---------- geometry ---------- */
+function fullCrop(vw, vh) {
+  let sw = vw, sh = vw * H / W;
+  if (sh > vh) { sh = vh; sw = vh * W / H; }
+  return {x: (vw - sw) / 2, y: (vh - sh) / 2, w: sw, h: sh};
+}
+function targetCrop(vw, vh, lm) {
+  const f = fullCrop(vw, vh);
+  if (S.mode !== 'studio' || !val('autoFrame') || !lm) return f;
+  let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+  for (const p of lm) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; }
+  const fh = (y1 - y0) * vh, cx = (x0 + x1) / 2 * vw, cy = (y0 + y1) / 2 * vh;
+  const h = clamp(fh * 3.4 / val('zoom'), f.h * 0.35, f.h), w = h * W / H;
+  return {x: clamp(cx - w / 2, 0, vw - w), y: clamp(cy - h * 0.45, 0, vh - h), w, h};
+}
+const P = (p, c, vw, vh) => [(p.x * vw - c.x) / c.w * W, (p.y * vh - c.y) / c.h * H];
+function path(ctx, lm, idx, c, vw, vh) {
+  idx.forEach((i, k) => { const [x, y] = P(lm[i], c, vw, vh); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  ctx.closePath();
+}
+
+/* ---------- segmentation mask ---------- */
+function buildMask(res) {
+  const m = res.confidenceMasks?.[0]; if (!m) return false;
+  const w = m.width, h = m.height, d = m.getAsFloat32Array();
+  if (maskC.width !== w || maskC.height !== h || !S.maskData) { maskC.width = w; maskC.height = h; S.maskData = mctx.createImageData(w, h); }
+  const px = S.maskData.data;
+  for (let i = 0; i < d.length; i++) { const a = clamp((d[i] - 0.25) / 0.5, 0, 1); px[i * 4 + 3] = a * 255; }
+  mctx.putImageData(S.maskData, 0, 0);
+  return true;
+}
+
+/* ---------- drawing helpers ---------- */
+const drawVideo = (ctx, c) => ctx.drawImage(video, c.x, c.y, c.w, c.h, 0, 0, W, H);
+function drawBg(ctx, c, mode, f) {
+  if (mode === 'blur') { ctx.filter = f + ' blur(18px)'; ctx.drawImage(video, c.x, c.y, c.w, c.h, -40, -40, W + 80, H + 80); ctx.filter = 'none'; return; }
+  if (mode === 'image' && S.bgImg) {
+    const i = S.bgImg, s = Math.max(W / i.width, H / i.height);
+    ctx.drawImage(i, (W - i.width * s) / 2, (H - i.height * s) / 2, i.width * s, i.height * s); return;
+  }
+  ctx.fillStyle = mode === 'palette' ? PALETTES[S.palette].bg : val('bgColor'); ctx.fillRect(0, 0, W, H);
+}
+function cutout(c, vw, vh, f) {
+  pctx.clearRect(0, 0, W, H);
+  pctx.filter = f; drawVideo(pctx, c);
+  const mw = maskC.width / vw, mh = maskC.height / vh;
+  pctx.filter = 'blur(2px)'; pctx.globalCompositeOperation = 'destination-in';
+  pctx.drawImage(maskC, c.x * mw, c.y * mh, c.w * mw, c.h * mh, 0, 0, W, H);
+  pctx.globalCompositeOperation = 'source-over'; pctx.filter = 'none';
+  wctx.drawImage(person, 0, 0);
+}
+function autoLight(lm, vw, vh) {
+  if (!lm || S.frame % 10) return;
+  let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+  for (const i of FACE_OVAL) { const p = lm[i]; x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); }
+  const bw = (x1 - x0) * vw, bh = (y1 - y0) * vh; if (bw < 8 || bh < 8) return;
+  prctx.drawImage(video, x0 * vw, y0 * vh, bw, bh, 0, 0, 16, 16);
+  const d = prctx.getImageData(0, 0, 16, 16).data; let l = 0;
+  for (let i = 0; i < d.length; i += 4) l += (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+  l /= 256;
+  S.autoGain = lerp(S.autoGain, clamp(0.52 / Math.max(l, 0.05), 0.75, 1.7), 0.2);
+}
+
+/* ---------- studio mode ---------- */
+function studio(c, vw, vh, lm) {
+  if (val('autoLight')) autoLight(lm, vw, vh); else S.autoGain = lerp(S.autoGain, 1, 0.2);
+  const f = `brightness(${(val('bright') * S.autoGain).toFixed(3)}) contrast(${val('contrast')}) saturate(${val('sat')})`;
+  const bg = val('bg');
+  if (bg !== 'none' && S.hasMask) { drawBg(wctx, c, bg, f); cutout(c, vw, vh, f); }
+  else { wctx.filter = f; drawVideo(wctx, c); wctx.filter = 'none'; }
+
+  const sm = val('smooth');
+  if (lm && sm > 0) {
+    wctx.save(); wctx.beginPath(); path(wctx, lm, FACE_OVAL, c, vw, vh); wctx.clip();
+    wctx.globalAlpha = sm * 0.85; wctx.filter = f + ` blur(${(2 + sm * 4).toFixed(1)}px)`; drawVideo(wctx, c);
+    wctx.restore();
+    wctx.save(); wctx.beginPath();
+    [EYE_R, EYE_L, BROW_R, BROW_L, LIPS].forEach(ix => path(wctx, lm, ix, c, vw, vh));
+    wctx.clip(); wctx.filter = f; drawVideo(wctx, c); wctx.restore();
+    wctx.filter = 'none';
+  }
+  const wm = val('warmth');
+  if (wm) {
+    wctx.globalCompositeOperation = 'soft-light'; wctx.globalAlpha = Math.abs(wm) * 0.35;
+    wctx.fillStyle = wm > 0 ? '#ff9a3c' : '#3c8cff'; wctx.fillRect(0, 0, W, H);
+    wctx.globalCompositeOperation = 'source-over'; wctx.globalAlpha = 1;
+  }
+}
+
+/* ---------- avatar mode ---------- */
+function poseFrom(lm, bs, c, vw, vh) {
+  const g = n => bs?.find(b => b.categoryName === n)?.score || 0;
+  const pt = i => P(lm[i], c, vw, vh);
+  const [lx, ly] = pt(234), [rx, ry] = pt(454), [nx, ny] = pt(1), [ax, ay] = pt(33), [bx, by] = pt(263), [, ty] = pt(10), [, cy] = pt(152);
+  const fw = Math.hypot(rx - lx, ry - ly) || 1, mx = (lx + rx) / 2;
+  return {
+    x: mx, y: (ty + cy) / 2, size: fw * val('avSize'),
+    yaw: clamp((nx - mx) / fw * 2.2, -1, 1),
+    pitch: clamp(((ny - (ay + by) / 2) / fw - 0.3) * -4, -1, 1),
+    roll: Math.atan2(by - ay, bx - ax),
+    blinkL: clamp((g('eyeBlinkLeft') - 0.2) / 0.45, 0, 1),
+    blinkR: clamp((g('eyeBlinkRight') - 0.2) / 0.45, 0, 1),
+    jaw: clamp(g('jawOpen') * 1.4, 0, 1),
+    smile: clamp((g('mouthSmileLeft') + g('mouthSmileRight')) / 2 * 1.3, 0, 1),
+    brow: clamp(g('browInnerUp') * 1.5, 0, 1),
+    pucker: clamp(g('mouthPucker'), 0, 1)};
+}
+function smoothPose(p) {
+  if (!S.pose) return S.pose = p;
+  const q = S.pose;
+  for (const k in p) q[k] = lerp(q[k], p[k], k.startsWith('blink') || k === 'jaw' ? 0.75 : 0.45);
+  return q;
+}
+function drawAvatar(ctx, p, pal) {
+  const s = p.size;
+  ctx.save(); ctx.translate(p.x, p.y);
+  // body
+  ctx.fillStyle = pal.body; ctx.beginPath(); ctx.ellipse(p.yaw * s * 0.05, s * 1.35, s * 1.05, s * 0.72, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = pal.acc; ctx.beginPath(); ctx.arc(p.yaw * s * 0.08, s * 1.0, s * 0.09, 0, Math.PI * 2); ctx.fill();
+  ctx.rotate(p.roll);
+  // antenna
+  const tipX = p.yaw * s * 0.12, tipY = -s * 1.0 - p.jaw * s * 0.06;
+  ctx.strokeStyle = pal.head; ctx.lineWidth = s * 0.04; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0, -s * 0.66); ctx.quadraticCurveTo(tipX * 0.3, -s * 0.85, tipX, tipY); ctx.stroke();
+  ctx.fillStyle = pal.acc; ctx.beginPath(); ctx.arc(tipX, tipY, s * 0.075, 0, Math.PI * 2); ctx.fill();
+  // ears
+  for (const sd of [-1, 1]) {
+    ctx.fillStyle = pal.head; ctx.beginPath(); ctx.arc(sd * s * 0.58 - p.yaw * s * 0.05, -s * 0.36, s * 0.17, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = pal.cheek; ctx.beginPath(); ctx.arc(sd * s * 0.58 - p.yaw * s * 0.05, -s * 0.36, s * 0.08, 0, Math.PI * 2); ctx.fill();
+  }
+  // head + face plate
+  ctx.fillStyle = pal.head; ctx.beginPath(); ctx.ellipse(0, 0, s * 0.64, s * 0.7, 0, 0, Math.PI * 2); ctx.fill();
+  const fx = p.yaw * s * 0.13, fy = s * 0.06 - p.pitch * s * 0.05;
+  ctx.fillStyle = pal.face; ctx.beginPath(); ctx.ellipse(fx, fy, s * 0.49, s * 0.5, 0, 0, Math.PI * 2); ctx.fill();
+  // cheeks
+  ctx.fillStyle = pal.cheek;
+  for (const sd of [-1, 1]) {
+    ctx.globalAlpha = 0.2 + p.smile * 0.5;
+    ctx.beginPath(); ctx.arc(fx + sd * s * 0.3, fy + s * 0.13, s * 0.075, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // eyes + brows (side -1 = image-left = user's right eye)
+  for (const sd of [-1, 1]) {
+    const blink = sd < 0 ? p.blinkR : p.blinkL, open = 1 - blink;
+    const ex = fx + sd * s * 0.19, ey = fy - s * 0.1;
+    if (open > 0.2) {
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.ellipse(ex, ey, s * 0.1, s * 0.125 * open, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.arc(ex + p.yaw * s * 0.04, ey - p.pitch * s * 0.03, s * 0.055 * Math.min(1, open + 0.3), 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex + p.yaw * s * 0.04 + s * 0.02, ey - p.pitch * s * 0.03 - s * 0.02, s * 0.016, 0, Math.PI * 2); ctx.fill();
+    } else {
+      ctx.strokeStyle = pal.ink; ctx.lineWidth = s * 0.025;
+      ctx.beginPath(); ctx.moveTo(ex - s * 0.09, ey); ctx.quadraticCurveTo(ex, ey + s * 0.05, ex + s * 0.09, ey); ctx.stroke();
+    }
+    const by = ey - s * 0.17 - p.brow * s * 0.07;
+    ctx.strokeStyle = pal.ink; ctx.lineWidth = s * 0.03;
+    ctx.beginPath(); ctx.moveTo(ex - s * 0.08, by + sd * p.brow * s * 0.01); ctx.lineTo(ex + s * 0.08, by - sd * p.brow * s * 0.01 - s * 0.01 * sd); ctx.stroke();
+  }
+  // mouth
+  const mx = fx, my = fy + s * 0.25;
+  const mw = s * (0.13 + p.smile * 0.08 - p.pucker * 0.06), mh = s * (0.012 + p.jaw * 0.17);
+  if (p.jaw < 0.06) {
+    ctx.strokeStyle = pal.ink; ctx.lineWidth = s * 0.03;
+    ctx.beginPath(); ctx.moveTo(mx - mw, my); ctx.quadraticCurveTo(mx, my + s * (0.02 + p.smile * 0.1), mx + mw, my); ctx.stroke();
+  } else {
+    ctx.save(); ctx.fillStyle = pal.ink; ctx.beginPath(); ctx.ellipse(mx, my + mh * 0.4, mw, mh + p.smile * s * 0.02, 0, 0, Math.PI * 2); ctx.fill(); ctx.clip();
+    ctx.fillStyle = pal.cheek; ctx.beginPath(); ctx.ellipse(mx, my + mh * 1.2, mw * 0.7, mh * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+  ctx.restore();
+}
+function avatar(c, vw, vh, lm, bs) {
+  const bg = val('bg');
+  drawBg(wctx, c, bg === 'none' ? 'palette' : bg, 'none');
+  let p;
+  if (lm) p = smoothPose(poseFrom(lm, bs, c, vw, vh));
+  else p = S.pose || {x: W / 2, y: H / 2, size: 260, yaw: 0, pitch: 0, roll: 0, blinkL: 0, blinkR: 0, jaw: 0, smile: 0.3, brow: 0, pucker: 0};
+  drawAvatar(wctx, p, PALETTES[S.palette]);
+}
+
+/* ---------- main loop ---------- */
+function loop() {
+  requestAnimationFrame(loop);
+  if (video.readyState < 2 || !video.videoWidth) return;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  let t = performance.now(); if (t <= S.lastT) t = S.lastT + 1; S.lastT = t;
+  S.frame++;
+
+  let lm = null, bs = null;
+  try {
+    const r = landmarker.detectForVideo(video, t);
+    lm = r.faceLandmarks?.[0] || null; bs = r.faceBlendshapes?.[0]?.categories || null;
+  } catch (e) { console.warn(e); }
+  const needMask = val('bg') !== 'none' && S.mode === 'studio';
+  if (needMask) { try { segmenter.segmentForVideo(video, t, res => { S.hasMask = buildMask(res); }); } catch (e) { console.warn(e); } }
+
+  const tc = targetCrop(vw, vh, lm);
+  if (!S.crop) S.crop = {...tc}; else for (const k in tc) S.crop[k] = lerp(S.crop[k], tc[k], 0.08);
+  const c = S.crop;
+
+  wctx.setTransform(1, 0, 0, 1, 0, 0); wctx.filter = 'none'; wctx.globalAlpha = 1; wctx.globalCompositeOperation = 'source-over';
+  wctx.clearRect(0, 0, W, H);
+  if (S.mode === 'studio') studio(c, vw, vh, lm); else avatar(c, vw, vh, lm, bs);
+
+  const m = val('mirror');
+  octx.setTransform(m ? -1 : 1, 0, 0, 1, m ? W : 0, 0); octx.drawImage(work, 0, 0); octx.setTransform(1, 0, 0, 1, 0, 0);
+
+  S.fpsN++; if (t - S.fpsT > 1000) { $('#fps').textContent = `${S.fpsN} fps${lm ? '' : ' · no face found'}`; S.fpsN = 0; S.fpsT = t; }
+}
+
+/* ---------- clean view, recording, install ---------- */
+function toggleClean(on) { document.body.classList.toggle('clean', on); }
+$('#clean').onclick = () => toggleClean(true);
+out.addEventListener('dblclick', () => toggleClean(false));
+addEventListener('keydown', e => { if (e.key === 'Escape') toggleClean(false); });
+
+$('#rec').onclick = () => {
+  if (S.recorder) { S.recorder.stop(); return; }
+  const mt = ['video/webm;codecs=vp9', 'video/webm'].find(x => MediaRecorder.isTypeSupported(x));
+  const r = new MediaRecorder(out.captureStream(30), mt ? {mimeType: mt} : undefined), chunks = [];
+  r.ondataavailable = e => e.data.size && chunks.push(e.data);
+  r.onstop = () => {
+    const a = $('#dl'); a.href = URL.createObjectURL(new Blob(chunks, {type: 'video/webm'}));
+    a.download = `halo-cam-${Date.now()}.webm`; a.hidden = false;
+    S.recorder = null; $('#rec').textContent = 'Record'; $('#rec').classList.remove('live');
+  };
+  r.start(); S.recorder = r; $('#rec').textContent = 'Stop'; $('#rec').classList.add('live');
+};
+
+let deferred;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; $('#install').style.display = 'inline-block'; });
+$('#install').onclick = async () => { if (!deferred) return; deferred.prompt(); await deferred.userChoice; deferred = null; $('#install').style.display = 'none'; };
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ---------- start ---------- */
+async function init() {
+  restore(); renderPalettes(); syncBg();
+  try { await startCam(); await listCams(); }
+  catch (e) { status.textContent = 'Camera access was blocked. Allow the camera for this page in your browser settings, then reload.'; return; }
+  try { await loadModels(); }
+  catch (e) { console.error(e); status.textContent = 'Could not load the AI models. Check your internet connection and reload.'; return; }
+  status.hidden = true;
+  loop();
+}
+init();
+</script>
+</body>
+</html>
